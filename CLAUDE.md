@@ -36,6 +36,7 @@ Food-ordering app for a university campus. Four services behind an API gateway.
   Docker uses Postgres.
 - Money is stored as an integer number of centimes, never as a float.
 - Secrets only via environment variables; never commit .env.
+- - Order quantities are integers from 1 to 20; anything else returns 422.
 
 ## Commands
 - make install   — install dev dependencies
