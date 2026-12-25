@@ -68,3 +68,10 @@ def test_unreachable_service_is_503(client):
     response = client.get("/api/orders/down", headers=auth(make_token()))
     assert response.status_code == 503
     assert response.json()["error"]["code"] == "SERVICE_UNAVAILABLE"
+
+
+def test_creating_an_order_needs_a_token(client, calls):
+    response = client.post("/api/orders/", json={"restaurant_id": 1, "items": []})
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "UNAUTHORIZED"
+    assert calls == []
