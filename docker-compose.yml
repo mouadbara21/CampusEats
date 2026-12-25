@@ -47,8 +47,7 @@ services:
 
   catalog:
     build: ./services/catalog
-    ports:
-      - "8002:8002"
+    # No host port: only the gateway and other services reach catalog, on the Compose network.
     environment:
       DATABASE_URL: postgresql+psycopg://campuseats:campuseats@catalog-db:5432/catalog_db
       SEED_DATA: "true"  # adds two demo restaurants when the catalog is empty
@@ -72,8 +71,8 @@ services:
 
   order:
     build: ./services/order
-    ports:
-      - "8003:8003"
+    # No host port: the order service trusts X-User-Id, so it must be reached only through
+    # the gateway, which sets that header from the token.
     environment:
       DATABASE_URL: postgresql+psycopg://campuseats:campuseats@order-db:5432/order_db
       CATALOG_URL: http://catalog:8002
