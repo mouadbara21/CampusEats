@@ -10,6 +10,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import catalog
@@ -44,6 +45,16 @@ class OrderItemOut(BaseModel):
     menu_item_id: int
     quantity: int
     unit_price_centimes: int
+
+
+class OrderSummaryOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    restaurant_id: int
+    status: str
+    total_centimes: int
+    created_at: datetime
 
 
 class OrderOut(BaseModel):
@@ -115,4 +126,42 @@ def create_order(
     )
     db.add(order)
     db.commit()
+    return order
+
+
+@router.get(
+    "",
+    response_model=list[OrderSummaryOut],
+    summary="My orders",
+    description=(
+        "Returns the caller's own orders, newest first, with their status and total in "
+        "centimes. Returns [] when the caller has no orders. Other users' orders never appear."
+    ),
+)
+def list_my_orders(
+    user_id: int = Depends(current_user_id), db: Session = Depends(get_db)
+) -> list[Order]:
+    query = (
+        select(Order)
+        .where(Order.user_id == user_id)
+        .order_by(Order.created_at.desc(), Order.id.desc())
+    )
+    return list(db.scalars(query))
+
+
+@router.get(
+    "/{order_id}",
+    response_model=OrderOut,
+    summary="One of my orders",
+    description=(
+        "Returns one of the caller's orders with its items. Returns 404 ORDER_NOT_FOUND for "
+        "an unknown order and for another user's order, so it never reveals that it exists."
+    ),
+)
+def get_my_order(
+    order_id: int, user_id: int = Depends(current_user_id), db: Session = Depends(get_db)
+) -> Order:
+    order = db.get(Order, order_id)
+    if order is None or order.user_id != user_id:
+        raise ApiError(404, "ORDER_NOT_FOUND", f"Order {order_id} not found.")
     return order
