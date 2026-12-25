@@ -1,10 +1,11 @@
-"""Demo data for local Docker runs. Only used when SEED_DEMO_DATA=1."""
+"""Demo data for local Docker runs. Only used when SEED_DATA=true."""
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import MenuItem, Restaurant
 
+# Two restaurants with three menu items each; one item of each is unavailable.
 DEMO_RESTAURANTS = {
     "Campus Pizza": [
         ("Margherita", 650, True),
@@ -14,8 +15,13 @@ DEMO_RESTAURANTS = {
     "Green Bowl": [
         ("Falafel bowl", 750, True),
         ("Lentil soup", 450, True),
+        ("Halloumi wrap", 690, False),
     ],
 }
+
+
+def seed_enabled(value: str | None) -> bool:
+    return (value or "").strip().lower() == "true"
 
 
 def seed_demo_data(db: Session) -> None:

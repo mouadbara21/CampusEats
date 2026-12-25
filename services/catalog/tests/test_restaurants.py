@@ -2,6 +2,7 @@ import pytest
 
 from app.db import SessionLocal
 from app.models import MenuItem, Restaurant
+from app.seed import seed_demo_data, seed_enabled
 
 
 @pytest.fixture()
@@ -61,10 +62,30 @@ def test_price_column_is_an_integer():
     assert MenuItem.__table__.c.price_centimes.type.python_type is int
 
 
-def test_demo_seed_runs_once(client):
-    from app.seed import seed_demo_data
-
+def test_demo_seed_adds_two_restaurants_with_three_items_once(client):
     with SessionLocal() as db:
         seed_demo_data(db)
         seed_demo_data(db)
-        assert db.query(Restaurant).count() == 2
+        restaurants = db.query(Restaurant).all()
+        assert len(restaurants) == 2
+        for restaurant in restaurants:
+            assert len(restaurant.menu_items) == 3
+            assert [i.available for i in restaurant.menu_items].count(False) == 1
+
+
+def test_demo_seed_does_nothing_when_catalog_is_not_empty(client, pizza):
+    with SessionLocal() as db:
+        seed_demo_data(db)
+        assert [r.name for r in db.query(Restaurant).all()] == ["Campus Pizza"]
+
+
+def test_tests_do_not_seed(client):
+    assert client.get("/restaurants").json() == []
+
+
+@pytest.mark.parametrize(
+    ("value", "enabled"),
+    [("true", True), ("TRUE", True), ("false", False), ("1", False), (None, False)],
+)
+def test_seed_only_when_seed_data_is_true(value, enabled):
+    assert seed_enabled(value) is enabled
