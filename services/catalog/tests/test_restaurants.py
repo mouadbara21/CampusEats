@@ -1,0 +1,70 @@
+import pytest
+
+from app.db import SessionLocal
+from app.models import MenuItem, Restaurant
+
+
+@pytest.fixture()
+def pizza(client):
+    """Restaurant 1 with one available and one unavailable item."""
+    with SessionLocal() as db:
+        restaurant = Restaurant(id=1, name="Campus Pizza")
+        restaurant.menu_items = [
+            MenuItem(id=10, name="Margherita", price_centimes=450, available=True),
+            MenuItem(id=11, name="Calzone", price_centimes=900, available=False),
+        ]
+        db.add(restaurant)
+        db.commit()
+
+
+def test_list_restaurants_is_empty_at_first(client):
+    response = client.get("/restaurants")
+    assert response.status_code == 200
+    assert response.json() == []
+
+
+def test_list_restaurants(client, pizza):
+    response = client.get("/restaurants")
+    assert response.status_code == 200
+    assert response.json() == [{"id": 1, "name": "Campus Pizza"}]
+
+
+def test_menu_lists_items_with_integer_prices(client, pizza):
+    response = client.get("/restaurants/1/menu")
+    assert response.status_code == 200
+    first = response.json()[0]
+    assert first == {"id": 10, "name": "Margherita", "price_centimes": 450, "available": True}
+    assert type(first["price_centimes"]) is int
+
+
+def test_menu_includes_unavailable_items(client, pizza):
+    items = client.get("/restaurants/1/menu").json()
+    assert {"id": 11, "name": "Calzone", "price_centimes": 900, "available": False} in items
+
+
+def test_menu_of_unknown_restaurant_is_404(client):
+    response = client.get("/restaurants/999/menu")
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "RESTAURANT_NOT_FOUND"
+
+
+def test_menu_for_restaurant_without_items_is_empty(client):
+    with SessionLocal() as db:
+        db.add(Restaurant(id=2, name="Green Bowl"))
+        db.commit()
+    response = client.get("/restaurants/2/menu")
+    assert response.status_code == 200
+    assert response.json() == []
+
+
+def test_price_column_is_an_integer():
+    assert MenuItem.__table__.c.price_centimes.type.python_type is int
+
+
+def test_demo_seed_runs_once(client):
+    from app.seed import seed_demo_data
+
+    with SessionLocal() as db:
+        seed_demo_data(db)
+        seed_demo_data(db)
+        assert db.query(Restaurant).count() == 2
