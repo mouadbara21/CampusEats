@@ -102,3 +102,8 @@ def test_created_order_shows_in_history(client):
     history = client.get("/orders", headers=ALICE).json()
     assert [o["id"] for o in history] == [created["id"]]
     assert client.get(f"/orders/{created['id']}", headers=BOB).status_code == 404
+
+
+def test_history_dates_are_utc_iso_8601(client, orders):
+    for order in client.get("/orders", headers=ALICE).json():
+        assert datetime.fromisoformat(order["created_at"]).utcoffset() == timedelta(0)

@@ -5,11 +5,11 @@ here. The gateway requires a token for these routes and sets X-User-Id;
 this service trusts that header and never decodes JWTs.
 """
 
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -19,6 +19,15 @@ from app.errors import ApiError
 from app.models import Order, OrderItem
 
 router = APIRouter(prefix="/orders", tags=["orders"])
+
+
+def as_utc(value: datetime) -> datetime:
+    """SQLite drops the time zone; every stored time is UTC, so say so in the response."""
+    return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+
+
+# Serialized in ISO 8601 with the UTC offset, e.g. 2026-12-25T11:00:00Z.
+UtcDatetime = Annotated[datetime, AfterValidator(as_utc)]
 
 # Order quantities are integers from 1 to 20 (CLAUDE.md); anything else is a 422.
 Quantity = Annotated[int, Field(ge=1, le=20, strict=True)]
@@ -54,7 +63,7 @@ class OrderSummaryOut(BaseModel):
     restaurant_id: int
     status: str
     total_centimes: int
-    created_at: datetime
+    created_at: UtcDatetime
 
 
 class OrderOut(BaseModel):
@@ -66,7 +75,7 @@ class OrderOut(BaseModel):
     status: str
     items: list[OrderItemOut]
     total_centimes: int
-    created_at: datetime
+    created_at: UtcDatetime
 
 
 def current_user_id(x_user_id: int | None = Header(default=None)) -> int:
