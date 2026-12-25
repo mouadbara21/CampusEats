@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -46,6 +46,14 @@ class OrderIn(BaseModel):
 
     restaurant_id: Annotated[int, Field(strict=True)]
     items: list[OrderItemIn] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def one_line_per_menu_item(self) -> "OrderIn":
+        # Otherwise repeating an item on several lines would get past the 1 to 20 limit.
+        ids = [item.menu_item_id for item in self.items]
+        if len(ids) != len(set(ids)):
+            raise ValueError("each menu_item_id may appear only once; set its quantity instead")
+        return self
 
 
 class OrderItemOut(BaseModel):
