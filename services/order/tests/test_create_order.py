@@ -120,3 +120,18 @@ def test_created_at_is_stored_and_returned_in_utc_iso_8601(client):
     parsed = datetime.fromisoformat(created_at)
     assert parsed.utcoffset() == timedelta(0)
     assert before - timedelta(seconds=5) <= parsed <= datetime.now(UTC) + timedelta(seconds=5)
+
+
+def test_same_item_on_several_lines_returns_422(client):
+    # CE-8: 3 lines of 20 would be 60 of the same item, past the 1 to 20 limit.
+    lines = [{"menu_item_id": 10, "quantity": 20}] * 3
+    response = post_order(client, {"restaurant_id": 1, "items": lines})
+    assert_error(response, 422, "VALIDATION_ERROR")
+    assert order_count() == 0
+
+
+def test_different_items_on_several_lines_are_accepted(client):
+    lines = [{"menu_item_id": 10, "quantity": 20}, {"menu_item_id": 12, "quantity": 1}]
+    response = post_order(client, {"restaurant_id": 1, "items": lines})
+    assert response.status_code == 201
+    assert response.json()["total_centimes"] == 20 * 450 + 375
