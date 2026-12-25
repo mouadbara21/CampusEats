@@ -1,11 +1,118 @@
 """HTTP routes for the order service.
 
 Every route lives under /orders so the gateway can forward /api/orders/...
-here. The gateway requires a token for these routes and sets X-User-Id.
-Raise app.errors.ApiError for errors, and give every route a summary and a
-description.
+here. The gateway requires a token for these routes and sets X-User-Id;
+this service trusts that header and never decodes JWTs.
 """
 
-from fastapi import APIRouter
+from datetime import datetime
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Header
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy.orm import Session
+
+from app import catalog
+from app.db import get_db
+from app.errors import ApiError
+from app.models import Order, OrderItem
 
 router = APIRouter(prefix="/orders", tags=["orders"])
+
+# Order quantities are integers from 1 to 20 (CLAUDE.md); anything else is a 422.
+Quantity = Annotated[int, Field(ge=1, le=20, strict=True)]
+
+
+class OrderItemIn(BaseModel):
+    # No price field: prices come from the catalog. Any extra field is a 422.
+    model_config = ConfigDict(extra="forbid")
+
+    menu_item_id: Annotated[int, Field(strict=True)]
+    quantity: Quantity
+
+
+class OrderIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    restaurant_id: Annotated[int, Field(strict=True)]
+    items: list[OrderItemIn] = Field(min_length=1)
+
+
+class OrderItemOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    menu_item_id: int
+    quantity: int
+    unit_price_centimes: int
+
+
+class OrderOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    user_id: int
+    restaurant_id: int
+    status: str
+    items: list[OrderItemOut]
+    total_centimes: int
+    created_at: datetime
+
+
+def current_user_id(x_user_id: int | None = Header(default=None)) -> int:
+    """The caller, as set by the gateway from the token."""
+    if x_user_id is None:
+        raise ApiError(401, "UNAUTHORIZED", "Missing X-User-Id header.")
+    return x_user_id
+
+
+@router.post(
+    "",
+    status_code=201,
+    response_model=OrderOut,
+    summary="Create an order",
+    description=(
+        "Creates a PENDING order for the caller from one restaurant. Unit prices come from "
+        "the catalog service, never from the request; a price field in the body is a 422 "
+        "VALIDATION_ERROR, as are an empty items list and a quantity outside 1 to 20. "
+        "Returns 404 RESTAURANT_NOT_FOUND, 422 MENU_ITEM_NOT_FOUND, 422 MENU_ITEM_UNAVAILABLE, "
+        "or 503 CATALOG_UNAVAILABLE when the catalog cannot be reached."
+    ),
+)
+def create_order(
+    body: OrderIn,
+    user_id: int = Depends(current_user_id),
+    db: Session = Depends(get_db),
+) -> Order:
+    menu = catalog.fetch_menu(body.restaurant_id)
+
+    lines: list[OrderItem] = []
+    for item in body.items:
+        menu_item = menu.get(item.menu_item_id)
+        if menu_item is None:
+            raise ApiError(
+                422,
+                "MENU_ITEM_NOT_FOUND",
+                f"Item {item.menu_item_id} is not on restaurant {body.restaurant_id}'s menu.",
+            )
+        if not menu_item.available:
+            raise ApiError(
+                422, "MENU_ITEM_UNAVAILABLE", f"Item {item.menu_item_id} is not available."
+            )
+        lines.append(
+            OrderItem(
+                menu_item_id=item.menu_item_id,
+                quantity=item.quantity,
+                unit_price_centimes=menu_item.price_centimes,
+            )
+        )
+
+    order = Order(
+        user_id=user_id,
+        restaurant_id=body.restaurant_id,
+        status="PENDING",
+        total_centimes=sum(line.unit_price_centimes * line.quantity for line in lines),
+        items=lines,
+    )
+    db.add(order)
+    db.commit()
+    return order
