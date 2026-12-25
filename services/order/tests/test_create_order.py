@@ -1,3 +1,5 @@
+from datetime import UTC, datetime, timedelta
+
 import httpx
 import pytest
 from conftest import catalog_down
@@ -110,3 +112,11 @@ def test_catalog_down_is_503_and_saves_nothing(client, failure):
     catalog_down(**failure)
     assert_error(post_order(client), 503, "CATALOG_UNAVAILABLE")
     assert order_count() == 0
+
+
+def test_created_at_is_stored_and_returned_in_utc_iso_8601(client):
+    before = datetime.now(UTC)
+    created_at = post_order(client).json()["created_at"]
+    parsed = datetime.fromisoformat(created_at)
+    assert parsed.utcoffset() == timedelta(0)
+    assert before - timedelta(seconds=5) <= parsed <= datetime.now(UTC) + timedelta(seconds=5)
