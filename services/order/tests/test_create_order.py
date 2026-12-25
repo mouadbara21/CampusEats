@@ -143,3 +143,12 @@ def test_more_than_50_lines_returns_422(client):
     response = post_order(client, {"restaurant_id": 1, "items": lines})
     assert_error(response, 422, "VALIDATION_ERROR")
     assert order_count() == 0
+
+
+def test_huge_or_negative_ids_in_the_body_return_422(client):
+    # CE-10: ids must fit in a database integer and be positive.
+    for body in (
+        {"restaurant_id": 2**63, "items": [{"menu_item_id": 10, "quantity": 1}]},
+        {"restaurant_id": 1, "items": [{"menu_item_id": -1, "quantity": 1}]},
+    ):
+        assert_error(post_order(client, body), 422, "VALIDATION_ERROR")

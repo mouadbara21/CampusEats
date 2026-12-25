@@ -8,7 +8,7 @@ this service trusts that header and never decodes JWTs.
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header
+from fastapi import APIRouter, Depends, Header, Path
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -34,19 +34,23 @@ Quantity = Annotated[int, Field(ge=1, le=20, strict=True)]
 
 MAX_ORDER_LINES = 50
 
+# Ids are Postgres INTEGER columns; a bigger id would crash the query instead of a 404/422.
+MAX_ID = 2**31 - 1
+Id = Annotated[int, Field(strict=True, ge=1, le=MAX_ID)]
+
 
 class OrderItemIn(BaseModel):
     # No price field: prices come from the catalog. Any extra field is a 422.
     model_config = ConfigDict(extra="forbid")
 
-    menu_item_id: Annotated[int, Field(strict=True)]
+    menu_item_id: Id
     quantity: Quantity
 
 
 class OrderIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    restaurant_id: Annotated[int, Field(strict=True)]
+    restaurant_id: Id
     # One line per menu item, so 50 lines is more than any campus menu needs.
     items: list[OrderItemIn] = Field(min_length=1, max_length=MAX_ORDER_LINES)
 
@@ -179,7 +183,9 @@ def list_my_orders(
     ),
 )
 def get_my_order(
-    order_id: int, user_id: int = Depends(current_user_id), db: Session = Depends(get_db)
+    order_id: Annotated[int, Path(ge=1, le=MAX_ID)],
+    user_id: int = Depends(current_user_id),
+    db: Session = Depends(get_db),
 ) -> Order:
     order = db.get(Order, order_id)
     if order is None or order.user_id != user_id:
