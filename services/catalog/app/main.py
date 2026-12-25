@@ -1,11 +1,13 @@
+import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
 from app import models  # noqa: F401  (registers the tables)
-from app.db import Base, engine
+from app.db import Base, SessionLocal, engine
 from app.errors import install_error_handlers
 from app.routes import router
+from app.seed import seed_demo_data, seed_enabled
 
 SERVICE_NAME = "catalog"
 
@@ -13,6 +15,9 @@ SERVICE_NAME = "catalog"
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     Base.metadata.create_all(engine)
+    if seed_enabled(os.environ.get("SEED_DATA")):
+        with SessionLocal() as db:
+            seed_demo_data(db)
     yield
 
 
