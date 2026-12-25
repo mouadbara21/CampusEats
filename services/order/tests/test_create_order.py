@@ -135,3 +135,11 @@ def test_different_items_on_several_lines_are_accepted(client):
     response = post_order(client, {"restaurant_id": 1, "items": lines})
     assert response.status_code == 201
     assert response.json()["total_centimes"] == 20 * 450 + 375
+
+
+def test_more_than_50_lines_returns_422(client):
+    # CE-9: thousands of lines in one request would slow the service down.
+    lines = [{"menu_item_id": 1000 + n, "quantity": 1} for n in range(51)]
+    response = post_order(client, {"restaurant_id": 1, "items": lines})
+    assert_error(response, 422, "VALIDATION_ERROR")
+    assert order_count() == 0
