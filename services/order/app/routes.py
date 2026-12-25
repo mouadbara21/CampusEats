@@ -32,6 +32,8 @@ UtcDatetime = Annotated[datetime, AfterValidator(as_utc)]
 # Order quantities are integers from 1 to 20 (CLAUDE.md); anything else is a 422.
 Quantity = Annotated[int, Field(ge=1, le=20, strict=True)]
 
+MAX_ORDER_LINES = 50
+
 
 class OrderItemIn(BaseModel):
     # No price field: prices come from the catalog. Any extra field is a 422.
@@ -45,7 +47,8 @@ class OrderIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     restaurant_id: Annotated[int, Field(strict=True)]
-    items: list[OrderItemIn] = Field(min_length=1)
+    # One line per menu item, so 50 lines is more than any campus menu needs.
+    items: list[OrderItemIn] = Field(min_length=1, max_length=MAX_ORDER_LINES)
 
     @model_validator(mode="after")
     def one_line_per_menu_item(self) -> "OrderIn":
