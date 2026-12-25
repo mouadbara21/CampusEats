@@ -89,3 +89,10 @@ def test_tests_do_not_seed(client):
 )
 def test_seed_only_when_seed_data_is_true(value, enabled):
     assert seed_enabled(value) is enabled
+
+
+def test_huge_restaurant_id_returns_422_not_a_crash(client):
+    # CE-10: 2**63 does not fit in a database integer and used to answer 500.
+    response = client.get(f"/restaurants/{2**63}/menu")
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "VALIDATION_ERROR"

@@ -5,7 +5,9 @@ Every route lives under /restaurants so the gateway can forward
 GET /api/restaurants/... through without a token.
 """
 
-from fastapi import APIRouter, Depends
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Path
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -15,6 +17,9 @@ from app.errors import ApiError
 from app.models import MenuItem, Restaurant
 
 router = APIRouter(prefix="/restaurants", tags=["restaurants"])
+
+# Ids are Postgres INTEGER columns; a bigger id would crash the query instead of a 422.
+MAX_ID = 2**31 - 1
 
 
 class RestaurantOut(BaseModel):
@@ -53,7 +58,9 @@ def list_restaurants(db: Session = Depends(get_db)) -> list[Restaurant]:
         "Returns 404 RESTAURANT_NOT_FOUND for an unknown restaurant."
     ),
 )
-def get_menu(restaurant_id: int, db: Session = Depends(get_db)) -> list[MenuItem]:
+def get_menu(
+    restaurant_id: Annotated[int, Path(ge=1, le=MAX_ID)], db: Session = Depends(get_db)
+) -> list[MenuItem]:
     if db.get(Restaurant, restaurant_id) is None:
         raise ApiError(404, "RESTAURANT_NOT_FOUND", f"Restaurant {restaurant_id} does not exist.")
     query = select(MenuItem).where(MenuItem.restaurant_id == restaurant_id).order_by(MenuItem.id)

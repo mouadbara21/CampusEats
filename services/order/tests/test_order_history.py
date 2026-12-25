@@ -107,3 +107,10 @@ def test_created_order_shows_in_history(client):
 def test_history_dates_are_utc_iso_8601(client, orders):
     for order in client.get("/orders", headers=ALICE).json():
         assert datetime.fromisoformat(order["created_at"]).utcoffset() == timedelta(0)
+
+
+def test_huge_order_id_returns_422_not_a_crash(client):
+    # CE-10: 2**63 does not fit in a database integer and used to answer 500.
+    response = client.get(f"/orders/{2**63}", headers={"X-User-Id": "42"})
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "VALIDATION_ERROR"
